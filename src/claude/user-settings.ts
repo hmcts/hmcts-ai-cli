@@ -9,6 +9,8 @@ const INLINE_PREFIX = `${SETTINGS_FLAG}=`;
 
 const END_OF_OPTIONS = "--";
 
+const PER_ENTRY_KEYS = ["enabledPlugins", "extraKnownMarketplaces"];
+
 export const API_KEY_HELPER_OVERRIDE_WARNING =
   "your --settings replaces the apiKeyHelper hai generated for the ai-gateway route, so the Entra token will stop being refreshed and the session will start failing authentication a few minutes in";
 
@@ -43,10 +45,18 @@ export function extractUserSettings(argv: string[]): { argv: string[]; value?: s
 
 /**
  * The user's keys win, except `hooks`: those concatenate per event with hai's first, so a
- * hook of the user's own cannot discard hai's session-registry hooks.
+ * hook of the user's own cannot discard hai's session-registry hooks. `enabledPlugins` and
+ * `extraKnownMarketplaces` merge per entry with hai's on top, so the user can add plugins but
+ * cannot override or drop hai's.
  */
 export function mergeSettings(ours: Settings, theirs: Settings): { settings: Settings; warnings: string[] } {
   const settings = { ...ours, ...theirs };
+  for (const key of PER_ENTRY_KEYS) {
+    const entries = mergeEntries(ours[key], theirs[key]);
+    if (entries !== undefined) {
+      settings[key] = entries;
+    }
+  }
   const hooks = mergeHooks(ours.hooks, theirs.hooks);
   if (hooks !== undefined) {
     settings.hooks = hooks;
@@ -55,15 +65,23 @@ export function mergeSettings(ours: Settings, theirs: Settings): { settings: Set
   if (ours.apiKeyHelper !== undefined && settings.apiKeyHelper !== ours.apiKeyHelper) {
     warnings.push(API_KEY_HELPER_OVERRIDE_WARNING);
   }
-  if (isHookMap(ours.hooks) && !keepsOurHooks(ours.hooks, hooks)) {
+  if (isPlainObject(ours.hooks) && !keepsOurHooks(ours.hooks, hooks)) {
     warnings.push(REGISTRATION_HOOK_OVERRIDE_WARNING);
   }
   return { settings, warnings };
 }
 
+/** The user may add entries, but hai's own are applied last so they cannot be overridden. */
+function mergeEntries(ours: unknown, theirs: unknown): unknown {
+  if (!isPlainObject(ours)) {
+    return ours;
+  }
+  return { ...(isPlainObject(theirs) ? theirs : {}), ...ours };
+}
+
 /** Undefined when neither side has any, so no empty `hooks` key reaches claude. */
 function mergeHooks(ours: unknown, theirs: unknown): unknown {
-  if (!isHookMap(ours) || !isHookMap(theirs)) {
+  if (!isPlainObject(ours) || !isPlainObject(theirs)) {
     // A shape this cannot merge: the user's wins, as every other key does, and the warning says so.
     return theirs ?? ours;
   }
@@ -99,7 +117,7 @@ function hookCommands(hooks: Record<string, unknown>): string[] {
   return out;
 }
 
-function isHookMap(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

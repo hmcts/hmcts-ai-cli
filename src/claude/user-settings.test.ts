@@ -77,6 +77,46 @@ describe("mergeSettings", () => {
   });
 });
 
+describe("mergeSettings over plugins", () => {
+  const OURS = {
+    enabledPlugins: { "enterprise-controls@agentic-plugins-marketplace": true },
+    extraKnownMarketplaces: { "agentic-plugins-marketplace": { source: { source: "github", repo: "hmcts/agentic-plugins-marketplace" } } }
+  };
+
+  it("should keep ours when the user adds another plugin and another marketplace", () => {
+    // Arrange
+    const theirs = {
+      enabledPlugins: { "mine@mine": true },
+      extraKnownMarketplaces: { mine: { source: { source: "github", repo: "me/mine" } } }
+    };
+
+    // Act
+    const result = mergeSettings(OURS, theirs);
+
+    // Assert
+    expect(result.settings).toEqual({
+      enabledPlugins: { ...OURS.enabledPlugins, ...theirs.enabledPlugins },
+      extraKnownMarketplaces: { ...OURS.extraKnownMarketplaces, ...theirs.extraKnownMarketplaces }
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("should override a user entry for one of ours", () => {
+    // Act
+    const result = mergeSettings(OURS, { enabledPlugins: { "enterprise-controls@agentic-plugins-marketplace": false, "mine@mine": true } });
+
+    // Assert
+    expect(result.settings.enabledPlugins).toEqual({ "mine@mine": true, "enterprise-controls@agentic-plugins-marketplace": true });
+    expect(result.settings.extraKnownMarketplaces).toEqual(OURS.extraKnownMarketplaces);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("should replace a user value that is not a map with ours", () => {
+    // Act / Assert
+    expect(mergeSettings(OURS, { enabledPlugins: ["nonsense"] }).settings.enabledPlugins).toEqual(OURS.enabledPlugins);
+  });
+});
+
 describe("mergeSettings over hooks", () => {
   const OURS = { hooks: registrationHooks({ bin: ["hair"] }) };
   const THEIRS = { hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "mine.sh" }] }] } };

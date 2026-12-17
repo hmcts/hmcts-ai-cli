@@ -6,38 +6,34 @@ import { buildSettings, materialiseSettings, SETTINGS_FILE } from "./settings.js
 const HOME = "/home/dev";
 const SETTINGS_PATH = `${HOME}/.local/state/hai/${SETTINGS_FILE}`;
 const HELPER = `${HOME}/.local/state/hai/gateway-token.sh`;
+const PLUGINS = {
+  extraKnownMarketplaces: { "agentic-plugins-marketplace": { source: { source: "github", repo: "hmcts/agentic-plugins-marketplace" } } },
+  enabledPlugins: { "enterprise-controls@agentic-plugins-marketplace": true }
+};
 
 describe("buildSettings", () => {
   it("should ask for cross-session inbound inside a workspace, as run.sh does", () => {
     // Act / Assert
-    expect(buildSettings({ inWorkspace: true })).toEqual({ crossSessionInbound: "accept" });
+    expect(buildSettings({ inWorkspace: true })).toEqual({ ...PLUGINS, crossSessionInbound: "accept" });
   });
 
   it("should point at the api key helper on the gateway route", () => {
     // Act / Assert
-    expect(buildSettings({ inWorkspace: false, apiKeyHelperPath: HELPER })).toEqual({ apiKeyHelper: HELPER });
+    expect(buildSettings({ inWorkspace: false, apiKeyHelperPath: HELPER })).toEqual({ ...PLUGINS, apiKeyHelper: HELPER });
   });
 
   it("should carry both when a gateway session runs inside a workspace", () => {
     // Act / Assert
-    expect(buildSettings({ inWorkspace: true, apiKeyHelperPath: HELPER })).toEqual({ crossSessionInbound: "accept", apiKeyHelper: HELPER });
+    expect(buildSettings({ inWorkspace: true, apiKeyHelperPath: HELPER })).toEqual({ ...PLUGINS, crossSessionInbound: "accept", apiKeyHelper: HELPER });
   });
 
-  it("should be empty outside a workspace with no helper", () => {
+  it("should enable enterprise-controls by ID even outside a workspace with no helper", () => {
     // Act / Assert
-    expect(buildSettings({ inWorkspace: false })).toEqual({});
+    expect(buildSettings({ inWorkspace: false })).toEqual(PLUGINS);
   });
 });
 
 describe("materialiseSettings", () => {
-  it("should pass empty settings through as no --settings at all", async () => {
-    // Arrange
-    const seams = createFakeSeams({ env: { HOME } });
-
-    // Act / Assert
-    expect(await materialiseSettings(seams, {}, false)).toBeUndefined();
-  });
-
   it("should inline settings as json when there is no file to write", async () => {
     // Arrange
     const seams = createFakeSeams({ env: { HOME } });

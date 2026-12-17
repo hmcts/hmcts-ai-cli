@@ -22,6 +22,9 @@ const HOOK_BIN = `'/usr/local/bin/node' '${binPath(HAIR_BIN)}'`;
 const HOOKS =
   `"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"${HOOK_BIN} hook UserPromptSubmit"}]}],` +
   `"SessionEnd":[{"hooks":[{"type":"command","command":"${HOOK_BIN} hook SessionEnd"}]}]}`;
+const PLUGINS =
+  `"extraKnownMarketplaces":{"agentic-plugins-marketplace":{"source":{"source":"github","repo":"hmcts/agentic-plugins-marketplace"}}},` +
+  `"enabledPlugins":{"enterprise-controls@agentic-plugins-marketplace":true}`;
 const LIVE_LOGIN = JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-x", expiresAt: Number.MAX_SAFE_INTEGER } });
 /** A published version, so the update check is not skipped as an unpublished local build. */
 const PUBLISHED = { [`${packageRoot()}package.json`]: JSON.stringify({ version: "0.1.0" }) };
@@ -236,10 +239,17 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "-c"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{"crossSessionInbound":"accept",${HOOKS}}`, "--plugin-dir", "/work/apps/pcs/.claude", "-c"]);
+      expect(execArgv(seams)).toEqual([
+        "claude",
+        "--settings",
+        `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS}}`,
+        "--plugin-dir",
+        "/work/apps/pcs/.claude",
+        "-c"
+      ]);
     });
 
-    it("should add nothing but the session-registry settings outside a workspace", async () => {
+    it("should add only the plugin and session-registry settings outside a workspace", async () => {
       // Arrange
       const seams = seamsIn();
 
@@ -247,7 +257,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${HOOKS}}`]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS}}`]);
     });
 
     it("should register no hooks for a -p run, which is a script rather than a conversation", async () => {
@@ -258,7 +268,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "-p", "summarise this"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "-p", "summarise this"]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS}}`, "-p", "summarise this"]);
     });
 
     it("should never skip permissions by itself, and forward the flag when the user types it", async () => {
@@ -285,7 +295,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "--settings", '{"cleanupPeriodDays":42}', "-c"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{"crossSessionInbound":"accept",${HOOKS},"cleanupPeriodDays":42}`, "-c"]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS},"cleanupPeriodDays":42}`, "-c"]);
     });
 
     it("should read a path through the Fs seam, relative to the cwd", async () => {
@@ -296,7 +306,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "--settings=mine.json"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${HOOKS},"cleanupPeriodDays":42}`]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS},"cleanupPeriodDays":42}`]);
     });
 
     it.each<[string, string[]]>([
@@ -325,7 +335,7 @@ describe("launch", () => {
       // Assert
       const settingsPath = `${HOME}/.local/state/hai/settings.json`;
       expect(execArgv(seams)).toEqual(["claude", "--settings", settingsPath]);
-      expect(seams.fs.store.get(settingsPath)).toBe(`{"apiKeyHelper":"/tmp/mine.sh",${HOOKS}}\n`);
+      expect(seams.fs.store.get(settingsPath)).toBe(`{${PLUGINS},"apiKeyHelper":"/tmp/mine.sh",${HOOKS}}\n`);
       expect(seams.lines.join("")).toContain("will stop being refreshed");
     });
 
@@ -626,7 +636,7 @@ describe("launch", () => {
 
       // Assert
       expect(seams.runner.calls).toHaveLength(0);
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${HOOKS}}`, "-c"]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS}}`, "-c"]);
       expect(seams.lines.join("")).toContain("the route is already resolved");
     });
 
@@ -668,7 +678,7 @@ describe("launch", () => {
 
       // Assert
       expect(exitCodeOf(err)).toBe(0);
-      expect(seams.out[0]).toBe(`claude --settings {${HOOKS}} -c\n`);
+      expect(seams.out[0]).toBe(`claude --settings {${PLUGINS},${HOOKS}} -c\n`);
       expect(seams.runner.execCalls).toHaveLength(0);
     });
 
