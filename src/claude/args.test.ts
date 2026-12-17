@@ -52,12 +52,12 @@ describe("buildClaudeArgs", () => {
     ]);
   });
 
-  it("should add nothing of its own outside a workspace", () => {
+  it("should add only the settings outside a workspace", () => {
     // Act
-    const argv = buildClaudeArgs({ pluginDirs: [], userArgs: ["mcp", "list"] });
+    const argv = buildClaudeArgs({ settings: "{}", pluginDirs: [], userArgs: ["mcp", "list"] });
 
     // Assert
-    expect(argv).toEqual([CLAUDE_BIN, "mcp", "list"]);
+    expect(argv).toEqual([CLAUDE_BIN, "--settings", "{}", "mcp", "list"]);
   });
 
   it("should never skip permissions by itself, and pass the flag on when the user types it", () => {

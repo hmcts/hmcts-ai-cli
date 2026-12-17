@@ -12,10 +12,10 @@ const SESSION = "hai-hmcts-7293fcec";
 const LOCK = `${HOME}/.claude/projects/-home-linus-Work-solirius-hmcts/.hai.lock`;
 const BEDROCK_KEY = "ABSKQmVkcm9jay1mYWtlLWtleS0wMDAwMDAwMDAw";
 const ACR_TOKEN = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.fake-acr-token.sig";
-/** `hair` on PATH rather than an absolute path: hai's own install is a host path this container cannot see. */
 const PLUGINS =
   `"extraKnownMarketplaces":{"agentic-plugins-marketplace":{"source":{"source":"github","repo":"hmcts/agentic-plugins-marketplace"}}},` +
   `"enabledPlugins":{"enterprise-controls@agentic-plugins-marketplace":true}`;
+/** `hair` on PATH rather than an absolute path: hai's own install is a host path this container cannot see. */
 const HOOKS =
   `"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"'hair' hook UserPromptSubmit"}]}],` +
   `"SessionEnd":[{"hooks":[{"type":"command","command":"'hair' hook SessionEnd"}]}]}`;

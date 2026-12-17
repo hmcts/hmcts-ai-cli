@@ -34,14 +34,6 @@ describe("buildSettings", () => {
 });
 
 describe("materialiseSettings", () => {
-  it("should pass empty settings through as no --settings at all", async () => {
-    // Arrange
-    const seams = createFakeSeams({ env: { HOME } });
-
-    // Act / Assert
-    expect(await materialiseSettings(seams, {}, false)).toBeUndefined();
-  });
-
   it("should inline settings as json when there is no file to write", async () => {
     // Arrange
     const seams = createFakeSeams({ env: { HOME } });

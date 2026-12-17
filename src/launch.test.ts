@@ -249,7 +249,7 @@ describe("launch", () => {
       ]);
     });
 
-    it("should add nothing but the session-registry settings outside a workspace", async () => {
+    it("should add only the plugin and session-registry settings outside a workspace", async () => {
       // Arrange
       const seams = seamsIn();
 

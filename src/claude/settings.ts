@@ -29,10 +29,7 @@ export function buildSettings(input: { inWorkspace: boolean; apiKeyHelperPath?: 
 }
 
 /** `--settings` takes either JSON or a path; a path is only worth the write when the settings carry the apiKeyHelper. */
-export async function materialiseSettings(deps: { fs: Fs; env: Env }, settings: Settings, asFile: boolean): Promise<string | undefined> {
-  if (Object.keys(settings).length === 0) {
-    return undefined;
-  }
+export async function materialiseSettings(deps: { fs: Fs; env: Env }, settings: Settings, asFile: boolean): Promise<string> {
   const json = JSON.stringify(settings);
   if (!asFile) {
     return json;

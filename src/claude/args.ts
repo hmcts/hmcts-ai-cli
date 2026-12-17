@@ -5,7 +5,7 @@ export function forwardArgv(processArgv: string[]): string[] {
   return processArgv.slice(2);
 }
 
-export function buildClaudeArgs(input: { settings?: string; pluginDirs: string[]; userArgs: string[] }): string[] {
+export function buildClaudeArgs(input: { settings: string; pluginDirs: string[]; userArgs: string[] }): string[] {
   const argv = [CLAUDE_BIN];
   if (input.settings !== undefined) {
     argv.push("--settings", input.settings);

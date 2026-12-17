@@ -101,18 +101,19 @@ describe("mergeSettings over plugins", () => {
     expect(result.warnings).toEqual([]);
   });
 
-  it("should let the user's entry for the same key win", () => {
+  it("should override a user entry for one of ours", () => {
     // Act
-    const result = mergeSettings(OURS, { enabledPlugins: { "enterprise-controls@agentic-plugins-marketplace": false } });
+    const result = mergeSettings(OURS, { enabledPlugins: { "enterprise-controls@agentic-plugins-marketplace": false, "mine@mine": true } });
 
     // Assert
-    expect(result.settings.enabledPlugins).toEqual({ "enterprise-controls@agentic-plugins-marketplace": false });
+    expect(result.settings.enabledPlugins).toEqual({ "mine@mine": true, "enterprise-controls@agentic-plugins-marketplace": true });
     expect(result.settings.extraKnownMarketplaces).toEqual(OURS.extraKnownMarketplaces);
+    expect(result.warnings).toEqual([]);
   });
 
-  it("should take the user's value when it is not a map", () => {
+  it("should replace a user value that is not a map with ours", () => {
     // Act / Assert
-    expect(mergeSettings(OURS, { enabledPlugins: "nonsense" }).settings.enabledPlugins).toBe("nonsense");
+    expect(mergeSettings(OURS, { enabledPlugins: ["nonsense"] }).settings.enabledPlugins).toEqual(OURS.enabledPlugins);
   });
 });
 
