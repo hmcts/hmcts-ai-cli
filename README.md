@@ -31,7 +31,7 @@ npm i -g @hmcts-cft/hai-cli --registry=https://pkgs.dev.azure.com/hmcts/Artifact
   - many others
 - Shares the CFT devcontainer's build caches, so a session starts with the Gradle, Maven, npm and yarn dependencies you already have. Avoid building the same repo in both at once: they share one Gradle lock.
 - Adds no permission flags of its own. If you want permission prompts skipped, pass `--dangerously-skip-permissions` yourself and it reaches `claude` like any other argument.
-- Enables the `enterprise-controls` plugin (container, secret and PII guards, action log) from hmcts/agentic-plugins-marketplace in every session. If Claude Code does not install it by itself, run `claude plugin install enterprise-controls@agentic-plugins-marketplace` once.
+- Enables the `enterprise-controls` plugin (container, secret and PII guards, action log) from hmcts/agentic-plugins-marketplace in every session. On a new machine Claude Code installs the plugin by itself over the first two sessions and it is active from the third; it only runs in sessions hai starts, because plain `claude` sees it installed but disabled.
 - Auto-updates the CLI and the docker image
 - Keeps credentials out of files and out of your terminal. Nothing secret is written to disk, and every log line and error message passes through a redactor first.
 
