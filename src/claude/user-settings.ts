@@ -9,6 +9,8 @@ const INLINE_PREFIX = `${SETTINGS_FLAG}=`;
 
 const END_OF_OPTIONS = "--";
 
+const PER_ENTRY_KEYS = ["enabledPlugins", "extraKnownMarketplaces"];
+
 export const API_KEY_HELPER_OVERRIDE_WARNING =
   "your --settings replaces the apiKeyHelper hai generated for the ai-gateway route, so the Entra token will stop being refreshed and the session will start failing authentication a few minutes in";
 
@@ -43,10 +45,17 @@ export function extractUserSettings(argv: string[]): { argv: string[]; value?: s
 
 /**
  * The user's keys win, except `hooks`: those concatenate per event with hai's first, so a
- * hook of the user's own cannot discard hai's session-registry hooks.
+ * hook of the user's own cannot discard hai's session-registry hooks. `enabledPlugins` and
+ * `extraKnownMarketplaces` merge per entry, so a plugin of the user's own cannot drop hai's.
  */
 export function mergeSettings(ours: Settings, theirs: Settings): { settings: Settings; warnings: string[] } {
   const settings = { ...ours, ...theirs };
+  for (const key of PER_ENTRY_KEYS) {
+    const entries = mergeEntries(ours[key], theirs[key]);
+    if (entries !== undefined) {
+      settings[key] = entries;
+    }
+  }
   const hooks = mergeHooks(ours.hooks, theirs.hooks);
   if (hooks !== undefined) {
     settings.hooks = hooks;
@@ -59,6 +68,14 @@ export function mergeSettings(ours: Settings, theirs: Settings): { settings: Set
     warnings.push(REGISTRATION_HOOK_OVERRIDE_WARNING);
   }
   return { settings, warnings };
+}
+
+/** Same-key entries are the user's deliberate choice, so theirs win. */
+function mergeEntries(ours: unknown, theirs: unknown): unknown {
+  if (!isHookMap(ours) || !isHookMap(theirs)) {
+    return theirs ?? ours;
+  }
+  return { ...ours, ...theirs };
 }
 
 /** Undefined when neither side has any, so no empty `hooks` key reaches claude. */
