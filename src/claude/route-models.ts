@@ -81,6 +81,11 @@ export function replacementModel(model: string): string | undefined {
   return LONG_CONTEXT.test(model) && LONG_CONTEXT_FAMILIES.includes(family) ? `${family}[1m]` : family;
 }
 
+/** Undefined when the user's own `--settings` does not mention it; an empty value there unsets it. */
+function userSetsEnvModel(value: unknown): boolean | undefined {
+  return value === undefined ? undefined : value !== "";
+}
+
 function isInherit(value: string): boolean {
   return INHERIT_VALUES.includes(value.trim().toLowerCase());
 }
@@ -89,8 +94,11 @@ function familyOf(model: string): string | undefined {
   return FAMILY.exec(model)?.[0]?.toLowerCase();
 }
 
-/** The value to put in `name` instead of `chosen`, or undefined when `chosen` works on the route. */
-function correctedChoice(name: string, chosen: string, pinned: Record<string, string>): string | undefined {
+/**
+ * The value to put in `name` instead of `chosen`, undefined when `chosen` works on the route,
+ * or null when it does not and the route pins no ID to replace it with.
+ */
+function correctedChoice(name: string, chosen: string, pinned: Record<string, string>): string | null | undefined {
   if (name === MODEL_VAR) {
     const alias = replacementModel(chosen);
     return alias === "default" ? "" : alias;
@@ -100,11 +108,10 @@ function correctedChoice(name: string, chosen: string, pinned: Record<string, st
     return undefined;
   }
   const family = familyOf(chosen);
-  const id = family === undefined ? undefined : pinned[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`];
-  if (id !== undefined) {
-    return id;
+  if (family === undefined) {
+    return name === SUBAGENT_VAR ? SUBAGENT_INHERIT : (pinned.ANTHROPIC_DEFAULT_HAIKU_MODEL ?? null);
   }
-  return name === SUBAGENT_VAR ? SUBAGENT_INHERIT : pinned.ANTHROPIC_DEFAULT_HAIKU_MODEL;
+  return pinned[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`] ?? null;
 }
 
 /** `--model` outranks the `model` setting and `ANTHROPIC_MODEL`, but not the small-fast or subagent variables. */
@@ -181,31 +188,22 @@ export async function routeModelSettings(
   const env = { ...pinned };
   const flagGiven = modelFlagGiven(input.forwarded);
 
-  for (const name of Object.keys(pinned)) {
-    const chosen = lastDefined(files, (file) => envVar(file, name));
-    if (chosen === undefined || !BEDROCK_ID.test(chosen)) {
-      if (chosen !== undefined && ownEnv[name] === undefined) {
-        deps.logger.say(`your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${pinned[name]}" for this session`);
-      }
-    } else {
-      delete env[name];
-    }
-  }
-
   const exported = deps.env.ANTHROPIC_MODEL;
   const exportedModel = input.inContainer !== true && exported !== undefined && exported !== "";
   let envModelSet = false;
   for (const name of MODEL_CHOICE_VARS) {
     const chosen = lastDefined(files, (file) => envVar(file, name));
     const fix = chosen === undefined || (name === MODEL_VAR && flagGiven) ? undefined : correctedChoice(name, chosen, pinned);
-    if (fix !== undefined && ownEnv[name] === undefined) {
+    if (fix === null && ownEnv[name] === undefined) {
+      deps.logger.say(`your settings set ${name} to "${chosen}", which is not available on this route, and the route pins no model to replace it with`);
+    } else if (fix !== undefined && fix !== null && ownEnv[name] === undefined) {
       deps.logger.say(
         `your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${fix === "" ? "the default" : fix}" for this session`
       );
       env[name] = fix;
     }
     if (name === MODEL_VAR) {
-      envModelSet = ownEnv[name] !== undefined || (chosen === undefined ? exportedModel : fix !== "");
+      envModelSet = userSetsEnvModel(ownEnv[name]) ?? (chosen === undefined ? exportedModel : fix !== "");
     }
   }
 
