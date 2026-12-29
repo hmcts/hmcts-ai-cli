@@ -291,7 +291,7 @@ describe("launch", () => {
 
   describe("the models hai chooses", () => {
     const USER_SETTINGS = `${HOME}/.claude/settings.json`;
-    const userFile = { model: "claude-opus-5-6", env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "eu.anthropic.claude-opus-5-5" } };
+    const userFile = { model: "claude-opus-5-6", env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6" } };
 
     it("should replace a first-party model saved by plain claude, and pin the route's models over the user file's env", async () => {
       // Arrange

@@ -393,7 +393,7 @@ describe("routeModelSettings", () => {
       });
     });
 
-    it("should not correct ANTHROPIC_MODEL when it is exported, but still correct the other two", async () => {
+    it("should still correct a settings-env ANTHROPIC_MODEL when one is exported, because the settings value wins", async () => {
       // Act
       const { result } = run({
         env: { ANTHROPIC_MODEL: "x" },
@@ -401,7 +401,68 @@ describe("routeModelSettings", () => {
       });
 
       // Assert
-      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, CLAUDE_CODE_SUBAGENT_MODEL: DEFAULT_MODELS.ANTHROPIC_DEFAULT_OPUS_MODEL } });
+      expect(await result).toEqual({
+        env: { ...DEFAULT_MODELS, ANTHROPIC_MODEL: "opus", CLAUDE_CODE_SUBAGENT_MODEL: DEFAULT_MODELS.ANTHROPIC_DEFAULT_OPUS_MODEL }
+      });
+    });
+
+    it("should apply the model correction again when the settings-env ANTHROPIC_MODEL is corrected to unset", async () => {
+      // Act
+      const { seams, result } = run({
+        files: { [USER_FILE]: JSON.stringify({ model: "claude-opus-5-6", env: { ANTHROPIC_MODEL: "gpt-5" } }) }
+      });
+
+      // Assert
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, ANTHROPIC_MODEL: "" }, model: "opus" });
+      expect(seams.lines.join("")).toContain('choose the model "claude-opus-5-6"');
+    });
+
+    it("should let an exported ANTHROPIC_MODEL suppress the model correction when no settings env sets it", async () => {
+      // Act
+      const { result } = run({ env: { ANTHROPIC_MODEL: "x" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+    });
+
+    it.each(["inherit", "INHERIT", "default"])("should leave CLAUDE_CODE_SUBAGENT_MODEL set to %s alone, without a warning", async (value) => {
+      // Act
+      const { seams, result } = run({ files: { [USER_FILE]: withEnv({ CLAUDE_CODE_SUBAGENT_MODEL: value }) } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+      expect(seams.lines).toEqual([]);
+    });
+
+    it("should not pin a default model that a settings file sets to a Bedrock ID", async () => {
+      // Act
+      const { seams, result } = run({ files: { [PROJECT_FILE]: withEnv({ ANTHROPIC_DEFAULT_OPUS_MODEL: "eu.anthropic.claude-opus-5-5" }) } });
+
+      // Assert
+      const { ANTHROPIC_DEFAULT_OPUS_MODEL: _chosen, ...rest } = DEFAULT_MODELS;
+      expect(await result).toEqual({ env: rest });
+      expect(seams.lines).toEqual([]);
+    });
+
+    it("should pin a default model that a settings file sets to something unusable, and say so", async () => {
+      // Act
+      const { seams, result } = run({ files: { [USER_FILE]: withEnv({ ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-6" }) } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+      expect(seams.lines.join("")).toContain("ANTHROPIC_DEFAULT_SONNET_MODEL");
+    });
+
+    it("should not warn about an unusable default model the user's own --settings overrides", async () => {
+      // Act
+      const { seams, result } = run({
+        userSettings: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: "mine" } },
+        files: { [USER_FILE]: withEnv({ ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-6" }) }
+      });
+      await result;
+
+      // Assert
+      expect(seams.lines).toEqual([]);
     });
 
     it.each([
