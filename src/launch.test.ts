@@ -426,9 +426,8 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "--settings", '{"apiKeyHelper":"/tmp/mine.sh"}'] });
 
       // Assert
-      const settingsPath = `${HOME}/.local/state/hai/settings.json`;
-      expect(execArgv(seams)).toEqual(["claude", "--settings", settingsPath]);
-      expect(seams.fs.store.get(settingsPath)).toBe(`{${PLUGINS},"apiKeyHelper":"/tmp/mine.sh",${HOOKS},${MODEL_ENV}}\n`);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},"apiKeyHelper":"/tmp/mine.sh",${HOOKS},${MODEL_ENV}}`]);
+      expect(seams.fs.store.has(`${HOME}/.local/state/hai/settings.json`)).toBe(false);
       expect(seams.lines.join("")).toContain("will stop being refreshed");
     });
 
@@ -488,7 +487,7 @@ describe("launch", () => {
       expect(execEnv(seams).HAI_IN_CONTAINER).toBeUndefined();
     });
 
-    it("should point claude at a generated settings file on the gateway route", async () => {
+    it("should pass the gateway route's settings inline, so concurrent sessions share no file", async () => {
       // Arrange
       const seams = seamsIn({ HAI_ROUTE: "ai-gateway", AWS_BEARER_TOKEN_BEDROCK: "" });
 
@@ -496,9 +495,9 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai"] });
 
       // Assert
-      const settingsPath = `${HOME}/.local/state/hai/settings.json`;
-      expect(execArgv(seams)).toEqual(["claude", "--settings", settingsPath]);
-      expect(seams.fs.store.get(settingsPath)).toContain(`${HOME}/.local/state/hai/gateway-token.sh`);
+      const settings = JSON.parse(execArgv(seams)[2] ?? "{}");
+      expect(settings.apiKeyHelper).toBe(`${HOME}/.local/state/hai/gateway-token.sh`);
+      expect(seams.fs.store.has(`${HOME}/.local/state/hai/settings.json`)).toBe(false);
       expect(execEnv(seams).ANTHROPIC_CUSTOM_HEADERS).toBe(`Ocp-Apim-Subscription-Key: ${APIM_KEY}`);
     });
 

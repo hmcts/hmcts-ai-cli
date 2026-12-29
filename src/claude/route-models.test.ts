@@ -204,7 +204,7 @@ describe("routeModelSettings", () => {
 
   it("should not touch the model when ANTHROPIC_MODEL is exported", async () => {
     // Act
-    const { result } = run({ env: { ANTHROPIC_MODEL: "x" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
+    const { result } = run({ env: { ANTHROPIC_MODEL: "opus" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
 
     // Assert
     expect(await result).toEqual({ env: DEFAULT_MODELS });
@@ -212,7 +212,7 @@ describe("routeModelSettings", () => {
 
   it("should still correct the model in container mode, where the host's ANTHROPIC_MODEL never arrives", async () => {
     // Act
-    const { result } = run({ inContainer: true, env: { ANTHROPIC_MODEL: "x" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
+    const { result } = run({ inContainer: true, env: { ANTHROPIC_MODEL: "opus" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
 
     // Assert
     expect(await result).toEqual({ env: DEFAULT_MODELS, model: "opus" });
@@ -439,9 +439,52 @@ describe("routeModelSettings", () => {
       expect(seams.lines.join("")).toContain('choose the model "claude-opus-5-6"');
     });
 
+    it("should correct an exported first-party ANTHROPIC_MODEL through the settings env, which then outranks the model setting", async () => {
+      // Act
+      const { seams, result } = run({ env: { ANTHROPIC_MODEL: "claude-opus-5-6" }, files: { [USER_FILE]: withModel("claude-sonnet-5-6") } });
+
+      // Assert
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, ANTHROPIC_MODEL: "opus" }, model: undefined });
+      expect(seams.lines.join("")).toContain('your environment sets ANTHROPIC_MODEL to "claude-opus-5-6"');
+    });
+
+    it("should unset an exported ANTHROPIC_MODEL that has no family and then correct the model setting", async () => {
+      // Act
+      const { result } = run({ env: { ANTHROPIC_MODEL: "gpt-5" }, files: { [USER_FILE]: withModel("claude-sonnet-5-6") } });
+
+      // Assert
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, ANTHROPIC_MODEL: "" }, model: "sonnet" });
+    });
+
+    it("should not correct an exported ANTHROPIC_MODEL when --model is given", async () => {
+      // Act
+      const { seams, result } = run({ forwarded: ["--model", "x"], env: { ANTHROPIC_MODEL: "claude-opus-5-6" } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+      expect(seams.lines).toEqual([]);
+    });
+
+    it("should not correct an exported ANTHROPIC_MODEL in container mode, where it never arrives", async () => {
+      // Act
+      const { result } = run({ inContainer: true, env: { ANTHROPIC_MODEL: "claude-opus-5-6" } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+    });
+
+    it("should leave a usable exported ANTHROPIC_MODEL alone", async () => {
+      // Act
+      const { seams, result } = run({ env: { ANTHROPIC_MODEL: "eu.anthropic.claude-opus-5-5" } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+      expect(seams.lines).toEqual([]);
+    });
+
     it("should let an exported ANTHROPIC_MODEL suppress the model correction when no settings env sets it", async () => {
       // Act
-      const { result } = run({ env: { ANTHROPIC_MODEL: "x" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
+      const { result } = run({ env: { ANTHROPIC_MODEL: "opus" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
 
       // Assert
       expect(await result).toEqual({ env: DEFAULT_MODELS });

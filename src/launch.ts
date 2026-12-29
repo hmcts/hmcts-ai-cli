@@ -8,7 +8,7 @@ import { billingNote } from "./auth/route.js";
 import { buildClaudeArgs, forwardArgv } from "./claude/args.js";
 import { sessionRegistryHooks } from "./claude/hooks.js";
 import { routeModelSettings } from "./claude/route-models.js";
-import { buildSettings, materialiseSettings } from "./claude/settings.js";
+import { buildSettings, serialiseSettings } from "./claude/settings.js";
 import { extractUserSettings, mergeSettings, readUserSettings } from "./claude/user-settings.js";
 import { runContainerMode } from "./container/run.js";
 import { describeEnv, isSecretEnvKey } from "./log/redact.js";
@@ -91,7 +91,7 @@ export async function launch(deps: { seams: Seams; processArgv: string[] }): Pro
     seams.logger.say(warning);
   }
   const argv = buildClaudeArgs({
-    settings: await materialiseSettings(seams, merged.settings, credentials.gateway !== undefined),
+    settings: serialiseSettings(merged.settings),
     pluginDirs,
     userArgs: user.argv
   });

@@ -189,21 +189,23 @@ export async function routeModelSettings(
   const flagGiven = modelFlagGiven(input.forwarded);
 
   const exported = deps.env.ANTHROPIC_MODEL;
-  const exportedModel = input.inContainer !== true && exported !== undefined && exported !== "";
+  const exportedModel = input.inContainer !== true && exported !== undefined && exported !== "" ? exported : undefined;
   let envModelSet = false;
   for (const name of MODEL_CHOICE_VARS) {
-    const chosen = lastDefined(files, (file) => envVar(file, name));
+    const fromSettings = lastDefined(files, (file) => envVar(file, name));
+    const chosen = fromSettings ?? (name === MODEL_VAR ? exportedModel : undefined);
+    const source = fromSettings === undefined ? "your environment sets" : "your settings set";
     const fix = chosen === undefined || (name === MODEL_VAR && flagGiven) ? undefined : correctedChoice(name, chosen, pinned);
     if (fix === null && ownEnv[name] === undefined) {
-      deps.logger.say(`your settings set ${name} to "${chosen}", which is not available on this route, and the route pins no model to replace it with`);
+      deps.logger.say(`${source} ${name} to "${chosen}", which is not available on this route, and the route pins no model to replace it with`);
     } else if (fix !== undefined && fix !== null && ownEnv[name] === undefined) {
       deps.logger.say(
-        `your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${fix === "" ? "the default" : fix}" for this session`
+        `${source} ${name} to "${chosen}", which is not available on this route, so hai is using "${fix === "" ? "the default" : fix}" for this session`
       );
       env[name] = fix;
     }
     if (name === MODEL_VAR) {
-      envModelSet = userSetsEnvModel(ownEnv[name]) ?? (chosen === undefined ? exportedModel : fix !== "");
+      envModelSet = userSetsEnvModel(ownEnv[name]) ?? (chosen !== undefined && fix !== "");
     }
   }
 

@@ -3,7 +3,7 @@ import { apiKeyHelperEnv, containerHelperPath } from "../auth/gateway.js";
 import { buildClaudeArgs } from "../claude/args.js";
 import { sessionRegistryHooks } from "../claude/hooks.js";
 import { routeModelSettings } from "../claude/route-models.js";
-import { buildSettings, materialiseSettings } from "../claude/settings.js";
+import { buildSettings, serialiseSettings } from "../claude/settings.js";
 import { extractUserSettings, mergeSettings, readUserSettings } from "../claude/user-settings.js";
 import { CONTAINER_ENV } from "../hair/hook.js";
 import { describeEnv } from "../log/redact.js";
@@ -202,7 +202,7 @@ async function containerClaudeArgs(
     seams.logger.say(warning);
   }
   return buildClaudeArgs({
-    settings: await materialiseSettings(seams, merged.settings, false),
+    settings: serialiseSettings(merged.settings),
     pluginDirs: input.pluginDirs,
     userArgs: user.argv
   });
