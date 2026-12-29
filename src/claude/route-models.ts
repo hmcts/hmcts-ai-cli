@@ -93,7 +93,7 @@ function correctedChoice(name: string, chosen: string, pinned: Record<string, st
   return name === SUBAGENT_VAR ? SUBAGENT_INHERIT : pinned.ANTHROPIC_DEFAULT_HAIKU_MODEL;
 }
 
-/** `--model` outranks everything a settings file can say, `ANTHROPIC_MODEL` the `model` setting. */
+/** `--model` outranks the `model` setting and `ANTHROPIC_MODEL`, but not the small-fast or subagent variables. */
 function modelFlagGiven(forwarded: string[]): boolean {
   const end = forwarded.indexOf("--");
   const options = end === -1 ? forwarded : forwarded.slice(0, end);
@@ -158,26 +158,29 @@ export async function routeModelSettings(
   input: { added: Record<string, string>; forwarded: string[]; nested?: boolean; userSettings?: Settings; inContainer?: boolean }
 ): Promise<RouteModelSettings> {
   const pinned = routeModelEnv(routeModelSource({ env: deps.env, added: input.added, nested: input.nested === true }));
-  if (pinned === undefined || modelFlagGiven(input.forwarded)) {
+  if (pinned === undefined) {
     return { env: pinned };
   }
   const files = await readSettingsFiles(deps, settingsFiles({ env: deps.env, cwd: deps.cwd, inContainer: input.inContainer === true }));
   const own = input.userSettings ?? {};
   const env = { ...pinned };
   const exported = deps.env.ANTHROPIC_MODEL;
-  const modelFromEnv = input.inContainer !== true && exported !== undefined && exported !== "";
+  const modelChosenOutright = modelFlagGiven(input.forwarded) || (input.inContainer !== true && exported !== undefined && exported !== "");
   const modelFromSettingsEnv = lastDefined(files, (file) => envVar(file, MODEL_VAR)) !== undefined;
   let model: string | undefined;
 
   const configured = lastDefined(files, (file) => file.model);
   const replacement = configured === undefined ? undefined : replacementModel(configured);
-  if (configured !== undefined && replacement !== undefined && !modelFromEnv && !modelFromSettingsEnv && typeof own.model !== "string") {
+  if (configured !== undefined && replacement !== undefined && !modelChosenOutright && !modelFromSettingsEnv && typeof own.model !== "string") {
     deps.logger.say(`your settings choose the model "${configured}", which is not available on this route, so hai is using "${replacement}" for this session`);
     model = replacement;
   }
 
   const ownEnv = typeof own.env === "object" && own.env !== null ? (own.env as Record<string, unknown>) : {};
   for (const name of MODEL_CHOICE_VARS) {
+    if (name === MODEL_VAR && modelChosenOutright) {
+      continue;
+    }
     const chosen = lastDefined(files, (file) => envVar(file, name));
     const fix = chosen === undefined ? undefined : correctedChoice(name, chosen, pinned);
     if (chosen !== undefined && fix !== undefined && ownEnv[name] === undefined) {

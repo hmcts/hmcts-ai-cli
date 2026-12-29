@@ -181,7 +181,7 @@ describe("routeModelSettings", () => {
 
     // Assert
     expect(await result).toEqual({ env: DEFAULT_MODELS });
-    expect(seams.fs.reads).toEqual([]);
+    expect(seams.lines).toEqual([]);
   });
 
   it("should not touch the model when --model= is given", async () => {
@@ -368,12 +368,38 @@ describe("routeModelSettings", () => {
       expect(await result).toEqual({ env: DEFAULT_MODELS });
     });
 
-    it("should not correct anything when --model is given", async () => {
+    it("should not correct ANTHROPIC_MODEL when --model is given, but still correct the other two", async () => {
       // Act
-      const { result } = run({ forwarded: ["--model", "x"], files: { [USER_FILE]: withEnv({ ANTHROPIC_MODEL: "claude-opus-5-6" }) } });
+      const { result } = run({
+        forwarded: ["--model", "x"],
+        files: {
+          [USER_FILE]: withEnv({
+            ANTHROPIC_MODEL: "claude-opus-5-6",
+            ANTHROPIC_SMALL_FAST_MODEL: "claude-haiku-5-5",
+            CLAUDE_CODE_SUBAGENT_MODEL: "claude-sonnet-5-6"
+          })
+        }
+      });
 
       // Assert
-      expect(await result).toEqual({ env: DEFAULT_MODELS });
+      expect(await result).toEqual({
+        env: {
+          ...DEFAULT_MODELS,
+          ANTHROPIC_SMALL_FAST_MODEL: DEFAULT_MODELS.ANTHROPIC_DEFAULT_HAIKU_MODEL,
+          CLAUDE_CODE_SUBAGENT_MODEL: DEFAULT_MODELS.ANTHROPIC_DEFAULT_SONNET_MODEL
+        }
+      });
+    });
+
+    it("should not correct ANTHROPIC_MODEL when it is exported, but still correct the other two", async () => {
+      // Act
+      const { result } = run({
+        env: { ANTHROPIC_MODEL: "x" },
+        files: { [USER_FILE]: withEnv({ ANTHROPIC_MODEL: "claude-opus-5-6", CLAUDE_CODE_SUBAGENT_MODEL: "claude-opus-5-6" }) }
+      });
+
+      // Assert
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, CLAUDE_CODE_SUBAGENT_MODEL: DEFAULT_MODELS.ANTHROPIC_DEFAULT_OPUS_MODEL } });
     });
 
     it.each([
