@@ -12,6 +12,10 @@ const BEDROCK_ID = /^(arn:|([a-z][a-z-]*\.)?anthropic\.)/i;
 
 const FAMILY = /opus|sonnet|haiku/i;
 
+const LONG_CONTEXT = /\[1m\]$/i;
+
+const LONG_CONTEXT_FAMILIES = ["opus", "sonnet"];
+
 const MODEL_FLAG = "--model";
 
 const MODEL_VAR = "ANTHROPIC_MODEL";
@@ -61,14 +65,18 @@ function routeModelSource(input: { env: Env; added: Record<string, string>; nest
 /**
  * What a model hai cannot use on a Bedrock route should become, or undefined when it is usable
  * as it is. A first-party ID such as `claude-opus-5-6` is not a Bedrock model, so it maps to the
- * plain alias of its family (the route's own defaults already carry any `[1m]`), and anything
+ * alias of its family, keeping a `[1m]` suffix for opus and sonnet and dropping it for haiku, and anything
  * unrecognisable to `default`.
  */
 export function replacementModel(model: string): string | undefined {
   if (ALIAS.test(model) || BEDROCK_ID.test(model)) {
     return undefined;
   }
-  return familyOf(model) ?? "default";
+  const family = familyOf(model);
+  if (family === undefined) {
+    return "default";
+  }
+  return LONG_CONTEXT.test(model) && LONG_CONTEXT_FAMILIES.includes(family) ? `${family}[1m]` : family;
 }
 
 function familyOf(model: string): string | undefined {

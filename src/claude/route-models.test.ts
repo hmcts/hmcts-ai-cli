@@ -78,7 +78,9 @@ describe("replacementModel", () => {
     ["claude-opus-5-6", "opus"],
     ["claude-sonnet-5-5-20260101", "sonnet"],
     ["claude-haiku-5-5", "haiku"],
-    ["claude-opus-5-6[1m]", "opus"],
+    ["claude-opus-5-6[1m]", "opus[1m]"],
+    ["claude-sonnet-5-6[1M]", "sonnet[1m]"],
+    ["claude-opus-5-6", "opus"],
     ["claude-haiku-5-5[1m]", "haiku"],
     ["gpt-5", "default"]
   ])("should replace %s with %s", (model, alias) => {
