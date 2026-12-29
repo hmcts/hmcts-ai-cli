@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { apiKeyHelperEnv, containerHelperPath } from "../auth/gateway.js";
 import { buildClaudeArgs } from "../claude/args.js";
 import { sessionRegistryHooks } from "../claude/hooks.js";
-import { buildSettings, materialiseSettings } from "../claude/settings.js";
+import { routeModelSettings } from "../claude/route-models.js";
+import { buildSettings, serialiseSettings } from "../claude/settings.js";
 import { extractUserSettings, mergeSettings, readUserSettings } from "../claude/user-settings.js";
 import { CONTAINER_ENV } from "../hair/hook.js";
 import { describeEnv } from "../log/redact.js";
@@ -178,23 +179,30 @@ async function gatherContext(input: { seams: Seams; added: Record<string, string
  * container path and the settings go inline rather than as a file written inside.
  */
 async function containerClaudeArgs(
-  input: { seams: Seams; forwarded: string[]; workspaceRoot: string | null; pluginDirs: string[] },
+  input: { seams: Seams; forwarded: string[]; added: Record<string, string>; workspaceRoot: string | null; pluginDirs: string[] },
   ctx: ContainerContext & { apiKeyHelperPath?: string }
 ): Promise<string[]> {
   const { seams } = input;
   const user = extractUserSettings(input.forwarded);
+  const userSettings = user.value === undefined ? {} : await readUserSettings(seams, user.value);
   const ours = buildSettings({
     inWorkspace: input.workspaceRoot !== null,
     apiKeyHelperPath: ctx.apiKeyHelperPath,
     // `hair` on PATH inside the image: hai's own install is a host path this container cannot see.
-    hooks: sessionRegistryHooks(seams, { forwarded: input.forwarded, forContainer: true })
+    hooks: sessionRegistryHooks(seams, { forwarded: input.forwarded, forContainer: true }),
+    models: await routeModelSettings(seams, {
+      added: input.added,
+      forwarded: input.forwarded,
+      userSettings,
+      inContainer: true
+    })
   });
-  const merged = mergeSettings(ours, user.value === undefined ? {} : await readUserSettings(seams, user.value));
+  const merged = mergeSettings(ours, userSettings);
   for (const warning of merged.warnings) {
     seams.logger.say(warning);
   }
   return buildClaudeArgs({
-    settings: await materialiseSettings(seams, merged.settings, false),
+    settings: serialiseSettings(merged.settings),
     pluginDirs: input.pluginDirs,
     userArgs: user.argv
   });

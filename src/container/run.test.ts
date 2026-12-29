@@ -736,6 +736,23 @@ describe("runContainerMode", () => {
       expect(seams.runner.interactiveCalls[0]?.argv.slice(-4)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS},"cleanupPeriodDays":42}`, "-c"]);
     });
 
+    it("should pass the route's models and a replacement for an unusable saved model", async () => {
+      // Arrange
+      const seams = seamsIn(
+        { CLAUDE_CONFIG_DIR: "/elsewhere", ANTHROPIC_MODEL: "x" },
+        { [`${HOME}/.claude/settings.json`]: JSON.stringify({ model: "claude-sonnet-5-6" }), "/elsewhere/settings.json": JSON.stringify({ model: "opus" }) }
+      );
+      const added = { ...input(seams).added, ANTHROPIC_DEFAULT_SONNET_MODEL: "eu.anthropic.claude-sonnet-5-5[1m]" };
+
+      // Act
+      await runContainerMode(input(seams, { added })).catch(() => undefined);
+
+      // Assert
+      const settings = JSON.parse(seams.runner.interactiveCalls[0]?.argv.at(-1) ?? "{}");
+      expect(settings.model).toBe("sonnet");
+      expect(settings.env).toEqual({ ANTHROPIC_DEFAULT_SONNET_MODEL: "eu.anthropic.claude-sonnet-5-5[1m]" });
+    });
+
     it("should warn when the user's settings replace the gateway's apiKeyHelper", async () => {
       // Arrange
       const seams = seamsIn();

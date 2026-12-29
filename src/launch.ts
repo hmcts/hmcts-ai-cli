@@ -7,7 +7,8 @@ import { type AuthResolution, resolveAuth } from "./auth/resolve-auth.js";
 import { billingNote } from "./auth/route.js";
 import { buildClaudeArgs, forwardArgv } from "./claude/args.js";
 import { sessionRegistryHooks } from "./claude/hooks.js";
-import { buildSettings, materialiseSettings } from "./claude/settings.js";
+import { routeModelSettings } from "./claude/route-models.js";
+import { buildSettings, serialiseSettings } from "./claude/settings.js";
 import { extractUserSettings, mergeSettings, readUserSettings } from "./claude/user-settings.js";
 import { runContainerMode } from "./container/run.js";
 import { describeEnv, isSecretEnvKey } from "./log/redact.js";
@@ -78,17 +79,19 @@ export async function launch(deps: { seams: Seams; processArgv: string[] }): Pro
   const user = extractUserSettings(forwarded);
   // One answer for both the settings and the published variable, so the two cannot disagree.
   const apiKeyHelperPath = credentials.gateway?.helperPath;
+  const userSettings = user.value === undefined ? {} : await readUserSettings(seams, user.value);
   const ours = buildSettings({
     inWorkspace: root !== null,
     apiKeyHelperPath,
-    hooks: sessionRegistryHooks(seams, { forwarded, forContainer: false })
+    hooks: sessionRegistryHooks(seams, { forwarded, forContainer: false }),
+    models: await routeModelSettings(seams, { added, forwarded, nested: envReady, userSettings })
   });
-  const merged = mergeSettings(ours, user.value === undefined ? {} : await readUserSettings(seams, user.value));
+  const merged = mergeSettings(ours, userSettings);
   for (const warning of merged.warnings) {
     seams.logger.say(warning);
   }
   const argv = buildClaudeArgs({
-    settings: await materialiseSettings(seams, merged.settings, credentials.gateway !== undefined),
+    settings: serialiseSettings(merged.settings),
     pluginDirs,
     userArgs: user.argv
   });

@@ -9,6 +9,7 @@ const PURE_DECISION_MODULES = [
   "src/auth/claude-env.ts",
   "src/auth/route.ts",
   "src/claude/hooks.ts",
+  "src/claude/route-models.ts",
   "src/claude/user-settings.ts",
   "src/container/acr.ts",
   "src/container/attached.ts",
