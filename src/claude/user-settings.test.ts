@@ -117,6 +117,33 @@ describe("mergeSettings over plugins", () => {
   });
 });
 
+describe("mergeSettings over env", () => {
+  const OURS = { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "ours", ANTHROPIC_DEFAULT_SONNET_MODEL: "ours" } };
+
+  it("should let the user's variable win and keep ours alongside it", () => {
+    // Act
+    const result = mergeSettings(OURS, { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "mine", OTHER: "1" } });
+
+    // Assert
+    expect(result.settings.env).toEqual({ ANTHROPIC_DEFAULT_OPUS_MODEL: "mine", ANTHROPIC_DEFAULT_SONNET_MODEL: "ours", OTHER: "1" });
+  });
+
+  it("should keep ours when the user's env is not a map", () => {
+    // Act / Assert
+    expect(mergeSettings(OURS, { env: "nonsense" }).settings.env).toEqual(OURS.env);
+  });
+
+  it("should leave the user's env alone when we set none", () => {
+    // Act / Assert
+    expect(mergeSettings({}, { env: { OTHER: "1" } }).settings.env).toEqual({ OTHER: "1" });
+  });
+
+  it("should add no env key when neither side has one", () => {
+    // Act / Assert
+    expect(mergeSettings({}, {}).settings).not.toHaveProperty("env");
+  });
+});
+
 describe("mergeSettings over hooks", () => {
   const OURS = { hooks: registrationHooks({ bin: ["hair"] }) };
   const THEIRS = { hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "mine.sh" }] }] } };

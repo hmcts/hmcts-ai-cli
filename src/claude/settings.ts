@@ -2,13 +2,14 @@ import type { Env } from "../system/env.js";
 import type { Fs } from "../system/fs.js";
 import { STATE_DIR_MODE, STATE_FILE_MODE, stateDir, statePath } from "../system/state-dir.js";
 import type { HookSettings } from "./hooks.js";
+import type { RouteModelSettings } from "./route-models.js";
 
 export const SETTINGS_FILE = "settings.json";
 
 export const ENTERPRISE_CONTROLS_MARKETPLACE = "agentic-plugins-marketplace";
 export const ENTERPRISE_CONTROLS_PLUGIN = `enterprise-controls@${ENTERPRISE_CONTROLS_MARKETPLACE}`;
 
-export function buildSettings(input: { inWorkspace: boolean; apiKeyHelperPath?: string; hooks?: HookSettings }): Settings {
+export function buildSettings(input: { inWorkspace: boolean; apiKeyHelperPath?: string; hooks?: HookSettings; models?: RouteModelSettings }): Settings {
   // Enabled by ID here, never through --plugin-dir: a directory-loaded plugin gets the `@inline` ID, so
   // inside cft-workspace, whose own settings enable this ID, every hook would run twice.
   const settings: Settings = {
@@ -24,6 +25,12 @@ export function buildSettings(input: { inWorkspace: boolean; apiKeyHelperPath?: 
   }
   if (input.hooks !== undefined) {
     settings.hooks = input.hooks;
+  }
+  if (input.models?.env !== undefined) {
+    settings.env = input.models.env;
+  }
+  if (input.models?.model !== undefined) {
+    settings.model = input.models.model;
   }
   return settings;
 }

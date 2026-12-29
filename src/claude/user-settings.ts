@@ -57,6 +57,10 @@ export function mergeSettings(ours: Settings, theirs: Settings): { settings: Set
       settings[key] = entries;
     }
   }
+  const env = mergeEnv(ours.env, theirs.env);
+  if (env !== undefined) {
+    settings.env = env;
+  }
   const hooks = mergeHooks(ours.hooks, theirs.hooks);
   if (hooks !== undefined) {
     settings.hooks = hooks;
@@ -69,6 +73,14 @@ export function mergeSettings(ours: Settings, theirs: Settings): { settings: Set
     warnings.push(REGISTRATION_HOOK_OVERRIDE_WARNING);
   }
   return { settings, warnings };
+}
+
+/** Per variable with the user's on top, so their own `--settings` can still choose a model, and hai's other variables survive. */
+function mergeEnv(ours: unknown, theirs: unknown): unknown {
+  if (!isPlainObject(ours)) {
+    return theirs;
+  }
+  return { ...ours, ...(isPlainObject(theirs) ? theirs : {}) };
 }
 
 /** The user may add entries, but hai's own are applied last so they cannot be overridden. */

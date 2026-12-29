@@ -7,6 +7,7 @@ import { type AuthResolution, resolveAuth } from "./auth/resolve-auth.js";
 import { billingNote } from "./auth/route.js";
 import { buildClaudeArgs, forwardArgv } from "./claude/args.js";
 import { sessionRegistryHooks } from "./claude/hooks.js";
+import { routeModelSettings } from "./claude/route-models.js";
 import { buildSettings, materialiseSettings } from "./claude/settings.js";
 import { extractUserSettings, mergeSettings, readUserSettings } from "./claude/user-settings.js";
 import { runContainerMode } from "./container/run.js";
@@ -81,7 +82,8 @@ export async function launch(deps: { seams: Seams; processArgv: string[] }): Pro
   const ours = buildSettings({
     inWorkspace: root !== null,
     apiKeyHelperPath,
-    hooks: sessionRegistryHooks(seams, { forwarded, forContainer: false })
+    hooks: sessionRegistryHooks(seams, { forwarded, forContainer: false }),
+    models: await routeModelSettings(seams, { added, forwarded })
   });
   const merged = mergeSettings(ours, user.value === undefined ? {} : await readUserSettings(seams, user.value));
   for (const warning of merged.warnings) {

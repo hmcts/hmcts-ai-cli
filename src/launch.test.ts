@@ -25,6 +25,9 @@ const HOOKS =
 const PLUGINS =
   `"extraKnownMarketplaces":{"agentic-plugins-marketplace":{"source":{"source":"github","repo":"hmcts/agentic-plugins-marketplace"}}},` +
   `"enabledPlugins":{"enterprise-controls@agentic-plugins-marketplace":true}`;
+const MODEL_ENV =
+  `"env":{"ANTHROPIC_DEFAULT_HAIKU_MODEL":"eu.anthropic.claude-haiku-5-5","ANTHROPIC_DEFAULT_OPUS_MODEL":"eu.anthropic.claude-opus-5-5[1m]",` +
+  `"ANTHROPIC_DEFAULT_SONNET_MODEL":"eu.anthropic.claude-sonnet-5-5[1m]"}`;
 const LIVE_LOGIN = JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-x", expiresAt: Number.MAX_SAFE_INTEGER } });
 /** A published version, so the update check is not skipped as an unpublished local build. */
 const PUBLISHED = { [`${packageRoot()}package.json`]: JSON.stringify({ version: "0.1.0" }) };
@@ -242,7 +245,7 @@ describe("launch", () => {
       expect(execArgv(seams)).toEqual([
         "claude",
         "--settings",
-        `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS}}`,
+        `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS},${MODEL_ENV}}`,
         "--plugin-dir",
         "/work/apps/pcs/.claude",
         "-c"
@@ -257,7 +260,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS}}`]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS},${MODEL_ENV}}`]);
     });
 
     it("should register no hooks for a -p run, which is a script rather than a conversation", async () => {
@@ -268,7 +271,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "-p", "summarise this"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS}}`, "-p", "summarise this"]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${MODEL_ENV}}`, "-p", "summarise this"]);
     });
 
     it("should never skip permissions by itself, and forward the flag when the user types it", async () => {
@@ -286,6 +289,68 @@ describe("launch", () => {
     });
   });
 
+  describe("the models hai chooses", () => {
+    const USER_SETTINGS = `${HOME}/.claude/settings.json`;
+    const userFile = { model: "claude-opus-5-6", env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "eu.anthropic.claude-opus-5-5" } };
+
+    it("should replace a first-party model saved by plain claude, and pin the route's models over the user file's env", async () => {
+      // Arrange
+      const seams = seamsIn({}, { [USER_SETTINGS]: JSON.stringify(userFile) });
+
+      // Act
+      await launch({ seams, processArgv: ["node", "hai"] });
+
+      // Assert
+      const settings = JSON.parse(execArgv(seams)[2] ?? "{}");
+      expect(settings.model).toBe("opus");
+      expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("eu.anthropic.claude-opus-5-5[1m]");
+      expect(seams.lines.join("")).toContain("claude-opus-5-6");
+    });
+
+    it("should pin the model an engineer exported, as the process environment already does", async () => {
+      // Arrange
+      const seams = seamsIn({ ANTHROPIC_DEFAULT_OPUS_MODEL: "eu.anthropic.claude-opus-5-5" });
+
+      // Act
+      await launch({ seams, processArgv: ["node", "hai"] });
+
+      // Assert
+      expect(JSON.parse(execArgv(seams)[2] ?? "{}").env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("eu.anthropic.claude-opus-5-5");
+      expect(execEnv(seams).ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("eu.anthropic.claude-opus-5-5");
+    });
+
+    it("should let a model in the user's own --settings win", async () => {
+      // Arrange
+      const seams = seamsIn({}, { [USER_SETTINGS]: JSON.stringify(userFile) });
+      const mine = JSON.stringify({ model: "sonnet", env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "mine" } });
+
+      // Act
+      await launch({ seams, processArgv: ["node", "hai", "--settings", mine] });
+
+      // Assert
+      const settings = JSON.parse(execArgv(seams)[2] ?? "{}");
+      expect(settings.model).toBe("sonnet");
+      expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("mine");
+      expect(settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe("eu.anthropic.claude-sonnet-5-5[1m]");
+    });
+
+    it("should leave the model and env alone on a route hai does not choose models for", async () => {
+      // Arrange
+      const seams = seamsIn(
+        { HAI_ROUTE: "byol", AWS_BEARER_TOKEN_BEDROCK: "", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" },
+        { [USER_SETTINGS]: JSON.stringify(userFile) }
+      );
+
+      // Act
+      await launch({ seams, processArgv: ["node", "hai"] });
+
+      // Assert
+      const settings = JSON.parse(execArgv(seams)[2] ?? "{}");
+      expect(settings).not.toHaveProperty("model");
+      expect(settings).not.toHaveProperty("env");
+    });
+  });
+
   describe("a user-supplied --settings", () => {
     it("should merge it into the one --settings claude is given", async () => {
       // Arrange
@@ -295,7 +360,12 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "--settings", '{"cleanupPeriodDays":42}', "-c"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS},"cleanupPeriodDays":42}`, "-c"]);
+      expect(execArgv(seams)).toEqual([
+        "claude",
+        "--settings",
+        `{${PLUGINS},"crossSessionInbound":"accept",${HOOKS},${MODEL_ENV},"cleanupPeriodDays":42}`,
+        "-c"
+      ]);
     });
 
     it("should read a path through the Fs seam, relative to the cwd", async () => {
@@ -306,7 +376,7 @@ describe("launch", () => {
       await launch({ seams, processArgv: ["node", "hai", "--settings=mine.json"] });
 
       // Assert
-      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS},"cleanupPeriodDays":42}`]);
+      expect(execArgv(seams)).toEqual(["claude", "--settings", `{${PLUGINS},${HOOKS},${MODEL_ENV},"cleanupPeriodDays":42}`]);
     });
 
     it.each<[string, string[]]>([
@@ -335,7 +405,7 @@ describe("launch", () => {
       // Assert
       const settingsPath = `${HOME}/.local/state/hai/settings.json`;
       expect(execArgv(seams)).toEqual(["claude", "--settings", settingsPath]);
-      expect(seams.fs.store.get(settingsPath)).toBe(`{${PLUGINS},"apiKeyHelper":"/tmp/mine.sh",${HOOKS}}\n`);
+      expect(seams.fs.store.get(settingsPath)).toBe(`{${PLUGINS},"apiKeyHelper":"/tmp/mine.sh",${HOOKS},${MODEL_ENV}}\n`);
       expect(seams.lines.join("")).toContain("will stop being refreshed");
     });
 
@@ -678,7 +748,7 @@ describe("launch", () => {
 
       // Assert
       expect(exitCodeOf(err)).toBe(0);
-      expect(seams.out[0]).toBe(`claude --settings {${PLUGINS},${HOOKS}} -c\n`);
+      expect(seams.out[0]).toBe(`claude --settings {${PLUGINS},${HOOKS},${MODEL_ENV}} -c\n`);
       expect(seams.runner.execCalls).toHaveLength(0);
     });
 

@@ -27,6 +27,20 @@ describe("buildSettings", () => {
     expect(buildSettings({ inWorkspace: true, apiKeyHelperPath: HELPER })).toEqual({ ...PLUGINS, crossSessionInbound: "accept", apiKeyHelper: HELPER });
   });
 
+  it("should carry the route's model variables and a replacement model", () => {
+    // Act / Assert
+    expect(buildSettings({ inWorkspace: false, models: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "m" }, model: "opus" } })).toEqual({
+      ...PLUGINS,
+      env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "m" },
+      model: "opus"
+    });
+  });
+
+  it("should carry no model settings when the route has none", () => {
+    // Act / Assert
+    expect(buildSettings({ inWorkspace: false, models: {} })).toEqual(PLUGINS);
+  });
+
   it("should enable enterprise-controls by ID even outside a workspace with no helper", () => {
     // Act / Assert
     expect(buildSettings({ inWorkspace: false })).toEqual(PLUGINS);
