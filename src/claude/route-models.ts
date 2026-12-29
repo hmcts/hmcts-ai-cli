@@ -14,8 +14,19 @@ const FAMILY = /opus|sonnet|haiku/i;
 
 const MODEL_FLAG = "--model";
 
-/** Variables a settings.json `env` can use to pick a model; the first outranks the `model` setting. */
-const MODEL_CHOICE_VARS = ["ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"];
+const MODEL_VAR = "ANTHROPIC_MODEL";
+const SMALL_FAST_VAR = "ANTHROPIC_SMALL_FAST_MODEL";
+const SUBAGENT_VAR = "CLAUDE_CODE_SUBAGENT_MODEL";
+
+/**
+ * Variables a settings.json `env` can use to pick a model. `ANTHROPIC_MODEL` takes an alias and
+ * treats an empty value as unset, so it is corrected with the alias; the other two take a literal
+ * model ID, so they are corrected with the route's pinned ID for the family.
+ */
+const MODEL_CHOICE_VARS = [MODEL_VAR, SMALL_FAST_VAR, SUBAGENT_VAR];
+
+/** What `CLAUDE_CODE_SUBAGENT_MODEL` holds to mean "use the session's model". */
+const SUBAGENT_INHERIT = "inherit";
 
 export interface RouteModelSettings {
   env?: Record<string, string>;
@@ -57,7 +68,29 @@ export function replacementModel(model: string): string | undefined {
   if (ALIAS.test(model) || BEDROCK_ID.test(model)) {
     return undefined;
   }
-  return FAMILY.exec(model)?.[0]?.toLowerCase() ?? "default";
+  return familyOf(model) ?? "default";
+}
+
+function familyOf(model: string): string | undefined {
+  return FAMILY.exec(model)?.[0]?.toLowerCase();
+}
+
+/** The value to put in `name` instead of `chosen`, or undefined when `chosen` works on the route. */
+function correctedChoice(name: string, chosen: string, pinned: Record<string, string>): string | undefined {
+  if (name === MODEL_VAR) {
+    const alias = replacementModel(chosen);
+    return alias === "default" ? "" : alias;
+  }
+  const usable = name === SUBAGENT_VAR ? ALIAS.test(chosen) || BEDROCK_ID.test(chosen) : BEDROCK_ID.test(chosen);
+  if (usable) {
+    return undefined;
+  }
+  const family = familyOf(chosen);
+  const id = family === undefined ? undefined : pinned[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`];
+  if (id !== undefined) {
+    return id;
+  }
+  return name === SUBAGENT_VAR ? SUBAGENT_INHERIT : pinned.ANTHROPIC_DEFAULT_HAIKU_MODEL;
 }
 
 /** `--model` outranks everything a settings file can say, `ANTHROPIC_MODEL` the `model` setting. */
@@ -68,9 +101,9 @@ function modelFlagGiven(forwarded: string[]): boolean {
 }
 
 /** Lowest precedence first: user, then project, then local project settings. */
-function settingsFiles(input: { env: Env; cwd: string; userConfigDir?: string }): string[] {
+function settingsFiles(input: { env: Env; cwd: string; inContainer: boolean }): string[] {
   const configDir = input.env.CLAUDE_CONFIG_DIR;
-  const userDir = input.userConfigDir ?? (configDir !== undefined && configDir !== "" ? configDir : join(input.env.HOME ?? "", ".claude"));
+  const userDir = !input.inContainer && configDir !== undefined && configDir !== "" ? configDir : join(input.env.HOME ?? "", ".claude");
   return [join(userDir, "settings.json"), join(input.cwd, ".claude", "settings.json"), join(input.cwd, ".claude", "settings.local.json")];
 }
 
@@ -117,27 +150,28 @@ function parseObject(text: string | null): Settings | undefined {
 /**
  * The model settings to pass in `--settings` for a route where hai picks the models; empty
  * on any other route. Whatever the user's own `--settings` sets is left to them, since it wins
- * the merge anyway. `userConfigDir` is where claude itself will look for the user settings,
- * which in container mode is the bind-mounted home and not the host's `CLAUDE_CONFIG_DIR`.
+ * the merge anyway. `inContainer` is container mode, where claude reads the bind-mounted home
+ * and never sees the host's `CLAUDE_CONFIG_DIR` or an exported `ANTHROPIC_MODEL`.
  */
 export async function routeModelSettings(
   deps: { fs: Fs; env: Env; cwd: string; logger: Logger },
-  input: { added: Record<string, string>; forwarded: string[]; nested?: boolean; userSettings?: Settings; userConfigDir?: string }
+  input: { added: Record<string, string>; forwarded: string[]; nested?: boolean; userSettings?: Settings; inContainer?: boolean }
 ): Promise<RouteModelSettings> {
   const pinned = routeModelEnv(routeModelSource({ env: deps.env, added: input.added, nested: input.nested === true }));
   if (pinned === undefined || modelFlagGiven(input.forwarded)) {
     return { env: pinned };
   }
-  const files = await readSettingsFiles(deps, settingsFiles({ env: deps.env, cwd: deps.cwd, userConfigDir: input.userConfigDir }));
+  const files = await readSettingsFiles(deps, settingsFiles({ env: deps.env, cwd: deps.cwd, inContainer: input.inContainer === true }));
   const own = input.userSettings ?? {};
   const env = { ...pinned };
   const exported = deps.env.ANTHROPIC_MODEL;
-  const modelFromEnv = exported !== undefined && exported !== "";
+  const modelFromEnv = input.inContainer !== true && exported !== undefined && exported !== "";
+  const modelFromSettingsEnv = lastDefined(files, (file) => envVar(file, MODEL_VAR)) !== undefined;
   let model: string | undefined;
 
   const configured = lastDefined(files, (file) => file.model);
   const replacement = configured === undefined ? undefined : replacementModel(configured);
-  if (configured !== undefined && replacement !== undefined && !modelFromEnv && typeof own.model !== "string") {
+  if (configured !== undefined && replacement !== undefined && !modelFromEnv && !modelFromSettingsEnv && typeof own.model !== "string") {
     deps.logger.say(`your settings choose the model "${configured}", which is not available on this route, so hai is using "${replacement}" for this session`);
     model = replacement;
   }
@@ -145,9 +179,11 @@ export async function routeModelSettings(
   const ownEnv = typeof own.env === "object" && own.env !== null ? (own.env as Record<string, unknown>) : {};
   for (const name of MODEL_CHOICE_VARS) {
     const chosen = lastDefined(files, (file) => envVar(file, name));
-    const fix = chosen === undefined ? undefined : replacementModel(chosen);
+    const fix = chosen === undefined ? undefined : correctedChoice(name, chosen, pinned);
     if (chosen !== undefined && fix !== undefined && ownEnv[name] === undefined) {
-      deps.logger.say(`your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${fix}" for this session`);
+      deps.logger.say(
+        `your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${fix === "" ? "the default" : fix}" for this session`
+      );
       env[name] = fix;
     }
   }

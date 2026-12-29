@@ -20,7 +20,7 @@ function run(
     forwarded?: string[];
     nested?: boolean;
     userSettings?: Record<string, unknown>;
-    userConfigDir?: string;
+    inContainer?: boolean;
   } = {}
 ) {
   const seams = createFakeSeams({ env: { HOME, ...over.env }, cwd: CWD, files: over.files });
@@ -29,7 +29,7 @@ function run(
     forwarded: over.forwarded ?? [],
     nested: over.nested,
     userSettings: over.userSettings,
-    userConfigDir: over.userConfigDir
+    inContainer: over.inContainer
   });
   return { seams, result };
 }
@@ -208,6 +208,14 @@ describe("routeModelSettings", () => {
     expect(await result).toEqual({ env: DEFAULT_MODELS });
   });
 
+  it("should still correct the model in container mode, where the host's ANTHROPIC_MODEL never arrives", async () => {
+    // Act
+    const { result } = run({ inContainer: true, env: { ANTHROPIC_MODEL: "x" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
+
+    // Assert
+    expect(await result).toEqual({ env: DEFAULT_MODELS, model: "opus" });
+  });
+
   it("should ignore an empty ANTHROPIC_MODEL", async () => {
     // Act
     const { result } = run({ env: { ANTHROPIC_MODEL: "" }, files: { [USER_FILE]: withModel("claude-opus-5-6") } });
@@ -253,11 +261,11 @@ describe("routeModelSettings", () => {
     expect(await result).toEqual({ env: undefined });
   });
 
-  it("should read user settings from the given directory rather than CLAUDE_CONFIG_DIR", async () => {
+  it("should read user settings from the home directory rather than CLAUDE_CONFIG_DIR in container mode", async () => {
     // Act
     const { result } = run({
       env: { CLAUDE_CONFIG_DIR: "/cfg" },
-      userConfigDir: `${HOME}/.claude`,
+      inContainer: true,
       files: { "/cfg/settings.json": withModel("opus"), [USER_FILE]: withModel("claude-haiku-5-5") }
     });
 
@@ -277,13 +285,58 @@ describe("routeModelSettings", () => {
   describe("a model chosen through settings env", () => {
     const withEnv = (env: Record<string, unknown>) => JSON.stringify({ env });
 
-    it.each(["ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"])("should replace a first-party %s with its alias", async (name) => {
+    it.each([
+      ["ANTHROPIC_MODEL", "claude-sonnet-5-6", "sonnet"],
+      ["ANTHROPIC_MODEL", "gpt-5", ""],
+      ["ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5", DEFAULT_MODELS.ANTHROPIC_DEFAULT_HAIKU_MODEL],
+      ["ANTHROPIC_SMALL_FAST_MODEL", "haiku", DEFAULT_MODELS.ANTHROPIC_DEFAULT_HAIKU_MODEL],
+      ["ANTHROPIC_SMALL_FAST_MODEL", "gpt-5", DEFAULT_MODELS.ANTHROPIC_DEFAULT_HAIKU_MODEL],
+      ["CLAUDE_CODE_SUBAGENT_MODEL", "claude-sonnet-5-6", DEFAULT_MODELS.ANTHROPIC_DEFAULT_SONNET_MODEL],
+      ["CLAUDE_CODE_SUBAGENT_MODEL", "claude-opus-5-6", DEFAULT_MODELS.ANTHROPIC_DEFAULT_OPUS_MODEL],
+      ["CLAUDE_CODE_SUBAGENT_MODEL", "gpt-5", "inherit"]
+    ])("should correct %s set to %s with %j", async (name, chosen, fix) => {
       // Act
-      const { seams, result } = run({ files: { [USER_FILE]: withEnv({ [name]: "claude-sonnet-5-6" }) } });
+      const { seams, result } = run({ files: { [USER_FILE]: withEnv({ [name]: chosen }) } });
 
       // Assert
-      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, [name]: "sonnet" } });
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, [name]: fix } });
       expect(seams.lines.join("")).toContain(name);
+    });
+
+    it.each([
+      ["ANTHROPIC_SMALL_FAST_MODEL", "eu.anthropic.claude-haiku-5-5"],
+      ["CLAUDE_CODE_SUBAGENT_MODEL", "sonnet"],
+      ["CLAUDE_CODE_SUBAGENT_MODEL", "eu.anthropic.claude-sonnet-5-5"]
+    ])("should leave %s set to %s alone", async (name, chosen) => {
+      // Act
+      const { result } = run({ files: { [USER_FILE]: withEnv({ [name]: chosen }) } });
+
+      // Assert
+      expect(await result).toEqual({ env: DEFAULT_MODELS });
+    });
+
+    it("should not correct or log the model setting when the settings env sets ANTHROPIC_MODEL", async () => {
+      // Act
+      const { seams, result } = run({
+        files: { [USER_FILE]: JSON.stringify({ model: "claude-opus-5-6", env: { ANTHROPIC_MODEL: "claude-sonnet-5-6" } }) }
+      });
+
+      // Assert
+      expect(await result).toEqual({ env: { ...DEFAULT_MODELS, ANTHROPIC_MODEL: "sonnet" } });
+      expect(seams.lines.join("")).not.toContain('choose the model "claude-opus-5-6"');
+    });
+
+    it("should use inherit for the subagent and override nothing for the small model when the route pins no ID for the family", async () => {
+      // Act
+      const { result } = run({
+        added: { ANTHROPIC_DEFAULT_SONNET_MODEL: "s" },
+        files: { [USER_FILE]: withEnv({ ANTHROPIC_SMALL_FAST_MODEL: "claude-haiku-5-5", CLAUDE_CODE_SUBAGENT_MODEL: "claude-opus-5-6" }) }
+      });
+
+      // Assert
+      expect(await result).toEqual({
+        env: { ANTHROPIC_DEFAULT_SONNET_MODEL: "s", CLAUDE_CODE_SUBAGENT_MODEL: "inherit", ANTHROPIC_SMALL_FAST_MODEL: undefined }
+      });
     });
 
     it("should leave a usable one alone", async () => {

@@ -180,7 +180,7 @@ async function gatherContext(input: { seams: Seams; added: Record<string, string
  */
 async function containerClaudeArgs(
   input: { seams: Seams; forwarded: string[]; added: Record<string, string>; workspaceRoot: string | null; pluginDirs: string[] },
-  ctx: ContainerContext & { home: string; apiKeyHelperPath?: string }
+  ctx: ContainerContext & { apiKeyHelperPath?: string }
 ): Promise<string[]> {
   const { seams } = input;
   const user = extractUserSettings(input.forwarded);
@@ -194,7 +194,7 @@ async function containerClaudeArgs(
       added: input.added,
       forwarded: input.forwarded,
       userSettings,
-      userConfigDir: join(ctx.home, ".claude")
+      inContainer: true
     })
   });
   const merged = mergeSettings(ours, userSettings);
