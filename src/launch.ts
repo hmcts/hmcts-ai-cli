@@ -79,13 +79,14 @@ export async function launch(deps: { seams: Seams; processArgv: string[] }): Pro
   const user = extractUserSettings(forwarded);
   // One answer for both the settings and the published variable, so the two cannot disagree.
   const apiKeyHelperPath = credentials.gateway?.helperPath;
+  const userSettings = user.value === undefined ? {} : await readUserSettings(seams, user.value);
   const ours = buildSettings({
     inWorkspace: root !== null,
     apiKeyHelperPath,
     hooks: sessionRegistryHooks(seams, { forwarded, forContainer: false }),
-    models: await routeModelSettings(seams, { added, forwarded })
+    models: await routeModelSettings(seams, { added, forwarded, nested: envReady, userSettings })
   });
-  const merged = mergeSettings(ours, user.value === undefined ? {} : await readUserSettings(seams, user.value));
+  const merged = mergeSettings(ours, userSettings);
   for (const warning of merged.warnings) {
     seams.logger.say(warning);
   }

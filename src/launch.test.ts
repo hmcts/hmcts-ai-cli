@@ -332,6 +332,29 @@ describe("launch", () => {
       expect(settings.model).toBe("sonnet");
       expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("mine");
       expect(settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe("eu.anthropic.claude-sonnet-5-5[1m]");
+      expect(seams.lines.join("")).not.toContain("claude-opus-5-6");
+    });
+
+    it("should keep the models and correct the saved one inside a nested hai", async () => {
+      // Arrange
+      const models = {
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "eu.anthropic.claude-opus-5-5[1m]",
+        ANTHROPIC_DEFAULT_SONNET_MODEL: "eu.anthropic.claude-sonnet-5-5[1m]",
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: "eu.anthropic.claude-haiku-5-5"
+      };
+      const seams = createFakeSeams({
+        env: { HOME, HAI_NO_UPDATE: "1", HAI_IN_CONTAINER: "1", HAI_ENV_READY: "1", CLAUDE_CODE_USE_BEDROCK: "1", ...models },
+        files: { [USER_SETTINGS]: JSON.stringify(userFile) },
+        respond
+      });
+
+      // Act
+      await launch({ seams, processArgv: ["node", "hai"] });
+
+      // Assert
+      const settings = JSON.parse(execArgv(seams)[2] ?? "{}");
+      expect(settings.env).toEqual(models);
+      expect(settings.model).toBe("opus");
     });
 
     it("should leave the model and env alone on a route hai does not choose models for", async () => {

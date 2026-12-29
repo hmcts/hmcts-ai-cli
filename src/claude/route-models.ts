@@ -3,17 +3,19 @@ import { DEFAULT_MODELS } from "../auth/claude-env.js";
 import type { Logger } from "../log/logger.js";
 import type { Env } from "../system/env.js";
 import type { Fs } from "../system/fs.js";
+import type { Settings } from "./settings.js";
 
 const ALIAS = /^(default|best|opusplan|opus|sonnet|haiku)(\[1m\])?$/i;
 
-/** A Bedrock model ID, an inference profile (`eu.anthropic.…`) or an ARN. */
-const BEDROCK_ID = /^(arn:|([a-z]+\.)?anthropic\.)/i;
+/** A Bedrock model ID, an inference profile (`eu.anthropic.…`, `us-gov.anthropic.…`) or an ARN. */
+const BEDROCK_ID = /^(arn:|([a-z][a-z-]*\.)?anthropic\.)/i;
 
 const FAMILY = /opus|sonnet|haiku/i;
 
-const LONG_CONTEXT_SUFFIX = "[1m]";
-
 const MODEL_FLAG = "--model";
+
+/** Variables a settings.json `env` can use to pick a model; the first outranks the `model` setting. */
+const MODEL_CHOICE_VARS = ["ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"];
 
 export interface RouteModelSettings {
   env?: Record<string, string>;
@@ -25,63 +27,88 @@ export interface RouteModelSettings {
  * the process environment, but a user settings.json `env` is applied over that, so a model ID
  * saved for another route would replace them. Flag settings outrank settings.json.
  */
-export function routeModelEnv(added: Record<string, string>): Record<string, string> | undefined {
-  const entries = Object.keys(DEFAULT_MODELS).flatMap((name) => (added[name] === undefined ? [] : [[name, added[name]] as const]));
+export function routeModelEnv(source: Env): Record<string, string> | undefined {
+  const entries = Object.keys(DEFAULT_MODELS).flatMap((name) => {
+    const value = source[name];
+    return value === undefined || value === "" ? [] : [[name, value] as const];
+  });
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 /**
- * What a `model` hai cannot use on a Bedrock route should become, or undefined when it is
- * usable as it is. A first-party ID such as `claude-opus-5-6` is not a Bedrock model, so it maps to
- * the alias of its family, and anything unrecognisable to `default`.
+ * Where the route's model variables come from. `added` carries them when hai resolved the route
+ * itself. A nested hai resolves nothing, so the session around it already holds them, and it is
+ * a Bedrock session if the switch is set.
+ */
+function routeModelSource(input: { env: Env; added: Record<string, string>; nested: boolean }): Env {
+  if (!input.nested) {
+    return input.added;
+  }
+  return input.env.CLAUDE_CODE_USE_BEDROCK === "1" ? input.env : {};
+}
+
+/**
+ * What a model hai cannot use on a Bedrock route should become, or undefined when it is usable
+ * as it is. A first-party ID such as `claude-opus-5-6` is not a Bedrock model, so it maps to the
+ * plain alias of its family (the route's own defaults already carry any `[1m]`), and anything
+ * unrecognisable to `default`.
  */
 export function replacementModel(model: string): string | undefined {
   if (ALIAS.test(model) || BEDROCK_ID.test(model)) {
     return undefined;
   }
-  const family = FAMILY.exec(model)?.[0]?.toLowerCase();
-  if (family === undefined) {
-    return "default";
-  }
-  return model.endsWith(LONG_CONTEXT_SUFFIX) ? `${family}${LONG_CONTEXT_SUFFIX}` : family;
+  return FAMILY.exec(model)?.[0]?.toLowerCase() ?? "default";
 }
 
-/** `--model` and `ANTHROPIC_MODEL` both outrank the `model` setting, so there is nothing to correct then. */
-function modelChosenElsewhere(input: { env: Env; forwarded: string[] }): boolean {
-  const exported = input.env.ANTHROPIC_MODEL;
-  if (exported !== undefined && exported !== "") {
-    return true;
-  }
-  const end = input.forwarded.indexOf("--");
-  const options = end === -1 ? input.forwarded : input.forwarded.slice(0, end);
+/** `--model` outranks everything a settings file can say, `ANTHROPIC_MODEL` the `model` setting. */
+function modelFlagGiven(forwarded: string[]): boolean {
+  const end = forwarded.indexOf("--");
+  const options = end === -1 ? forwarded : forwarded.slice(0, end);
   return options.some((arg) => arg === MODEL_FLAG || arg.startsWith(`${MODEL_FLAG}=`));
 }
 
 /** Lowest precedence first: user, then project, then local project settings. */
-function settingsFiles(input: { env: Env; cwd: string }): string[] {
+function settingsFiles(input: { env: Env; cwd: string; userConfigDir?: string }): string[] {
   const configDir = input.env.CLAUDE_CONFIG_DIR;
-  const userDir = configDir !== undefined && configDir !== "" ? configDir : join(input.env.HOME ?? "", ".claude");
+  const userDir = input.userConfigDir ?? (configDir !== undefined && configDir !== "" ? configDir : join(input.env.HOME ?? "", ".claude"));
   return [join(userDir, "settings.json"), join(input.cwd, ".claude", "settings.json"), join(input.cwd, ".claude", "settings.local.json")];
 }
 
-async function configuredModel(deps: { fs: Fs }, paths: string[]): Promise<string | undefined> {
-  let model: string | undefined;
+async function readSettingsFiles(deps: { fs: Fs }, paths: string[]): Promise<Settings[]> {
+  const files: Settings[] = [];
   for (const path of paths) {
     const parsed = parseObject(await deps.fs.readText(path));
-    if (typeof parsed?.model === "string" && parsed.model !== "") {
-      model = parsed.model;
+    if (parsed !== undefined) {
+      files.push(parsed);
     }
   }
-  return model;
+  return files;
 }
 
-function parseObject(text: string | null): Record<string, unknown> | undefined {
+/** The value of the last file to define it, which is the one claude applies. */
+function lastDefined(files: Settings[], pick: (file: Settings) => unknown): string | undefined {
+  let found: string | undefined;
+  for (const file of files) {
+    const value = pick(file);
+    if (typeof value === "string" && value !== "") {
+      found = value;
+    }
+  }
+  return found;
+}
+
+function envVar(file: Settings, name: string): unknown {
+  const env = file.env;
+  return typeof env === "object" && env !== null ? (env as Record<string, unknown>)[name] : undefined;
+}
+
+function parseObject(text: string | null): Settings | undefined {
   if (text === null) {
     return undefined;
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Settings) : undefined;
   } catch {
     return undefined;
   }
@@ -89,21 +116,40 @@ function parseObject(text: string | null): Record<string, unknown> | undefined {
 
 /**
  * The model settings to pass in `--settings` for a route where hai picks the models; empty
- * on any other route, where `added` carries no model variables.
+ * on any other route. Whatever the user's own `--settings` sets is left to them, since it wins
+ * the merge anyway. `userConfigDir` is where claude itself will look for the user settings,
+ * which in container mode is the bind-mounted home and not the host's `CLAUDE_CONFIG_DIR`.
  */
 export async function routeModelSettings(
   deps: { fs: Fs; env: Env; cwd: string; logger: Logger },
-  input: { added: Record<string, string>; forwarded: string[] }
+  input: { added: Record<string, string>; forwarded: string[]; nested?: boolean; userSettings?: Settings; userConfigDir?: string }
 ): Promise<RouteModelSettings> {
-  const env = routeModelEnv(input.added);
-  if (env === undefined || modelChosenElsewhere({ env: deps.env, forwarded: input.forwarded })) {
-    return { env };
+  const pinned = routeModelEnv(routeModelSource({ env: deps.env, added: input.added, nested: input.nested === true }));
+  if (pinned === undefined || modelFlagGiven(input.forwarded)) {
+    return { env: pinned };
   }
-  const configured = await configuredModel(deps, settingsFiles({ env: deps.env, cwd: deps.cwd }));
+  const files = await readSettingsFiles(deps, settingsFiles({ env: deps.env, cwd: deps.cwd, userConfigDir: input.userConfigDir }));
+  const own = input.userSettings ?? {};
+  const env = { ...pinned };
+  const exported = deps.env.ANTHROPIC_MODEL;
+  const modelFromEnv = exported !== undefined && exported !== "";
+  let model: string | undefined;
+
+  const configured = lastDefined(files, (file) => file.model);
   const replacement = configured === undefined ? undefined : replacementModel(configured);
-  if (configured === undefined || replacement === undefined) {
-    return { env };
+  if (configured !== undefined && replacement !== undefined && !modelFromEnv && typeof own.model !== "string") {
+    deps.logger.say(`your settings choose the model "${configured}", which is not available on this route, so hai is using "${replacement}" for this session`);
+    model = replacement;
   }
-  deps.logger.say(`your settings choose the model "${configured}", which is not available on this route, so hai is using "${replacement}" for this session`);
-  return { env, model: replacement };
+
+  const ownEnv = typeof own.env === "object" && own.env !== null ? (own.env as Record<string, unknown>) : {};
+  for (const name of MODEL_CHOICE_VARS) {
+    const chosen = lastDefined(files, (file) => envVar(file, name));
+    const fix = chosen === undefined ? undefined : replacementModel(chosen);
+    if (chosen !== undefined && fix !== undefined && ownEnv[name] === undefined) {
+      deps.logger.say(`your settings set ${name} to "${chosen}", which is not available on this route, so hai is using "${fix}" for this session`);
+      env[name] = fix;
+    }
+  }
+  return { env, model };
 }

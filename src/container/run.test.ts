@@ -738,7 +738,10 @@ describe("runContainerMode", () => {
 
     it("should pass the route's models and a replacement for an unusable saved model", async () => {
       // Arrange
-      const seams = seamsIn({}, { [`${HOME}/.claude/settings.json`]: JSON.stringify({ model: "claude-sonnet-5-6" }) });
+      const seams = seamsIn(
+        { CLAUDE_CONFIG_DIR: "/elsewhere" },
+        { [`${HOME}/.claude/settings.json`]: JSON.stringify({ model: "claude-sonnet-5-6" }), "/elsewhere/settings.json": JSON.stringify({ model: "opus" }) }
+      );
       const added = { ...input(seams).added, ANTHROPIC_DEFAULT_SONNET_MODEL: "eu.anthropic.claude-sonnet-5-5[1m]" };
 
       // Act

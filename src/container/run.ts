@@ -180,18 +180,24 @@ async function gatherContext(input: { seams: Seams; added: Record<string, string
  */
 async function containerClaudeArgs(
   input: { seams: Seams; forwarded: string[]; added: Record<string, string>; workspaceRoot: string | null; pluginDirs: string[] },
-  ctx: ContainerContext & { apiKeyHelperPath?: string }
+  ctx: ContainerContext & { home: string; apiKeyHelperPath?: string }
 ): Promise<string[]> {
   const { seams } = input;
   const user = extractUserSettings(input.forwarded);
+  const userSettings = user.value === undefined ? {} : await readUserSettings(seams, user.value);
   const ours = buildSettings({
     inWorkspace: input.workspaceRoot !== null,
     apiKeyHelperPath: ctx.apiKeyHelperPath,
     // `hair` on PATH inside the image: hai's own install is a host path this container cannot see.
     hooks: sessionRegistryHooks(seams, { forwarded: input.forwarded, forContainer: true }),
-    models: await routeModelSettings(seams, { added: input.added, forwarded: input.forwarded })
+    models: await routeModelSettings(seams, {
+      added: input.added,
+      forwarded: input.forwarded,
+      userSettings,
+      userConfigDir: join(ctx.home, ".claude")
+    })
   });
-  const merged = mergeSettings(ours, user.value === undefined ? {} : await readUserSettings(seams, user.value));
+  const merged = mergeSettings(ours, userSettings);
   for (const warning of merged.warnings) {
     seams.logger.say(warning);
   }
